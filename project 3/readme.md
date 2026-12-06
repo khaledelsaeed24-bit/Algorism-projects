@@ -1,220 +1,146 @@
-# Project 3: Top-K Frequent Words
-### Efficient Frequency Analysis via a Min-Heap of Size $k$
+# Top-K Frequent Words
 
-**Course:** Algorithms: Analysis and Design  
-**Tools:** Python 3, `collections.Counter`, `heapq`  
-**Dataset:** 50,000-word Zipfian English corpus (`corpus.txt`)
+A Python algorithmic project that finds the $k$ most frequent words in a text corpus using a **Min-Heap of size $k$** (`heapq`) paired with `collections.Counter`, and benchmarks it against **Full Sorting**, **`Counter.most_common`**, and **Bucket Sort** across varying $k$ and corpus sizes up to $N = 100,000$ tokens.
 
 ---
 
-## Executive Summary
+## 📋 Project Overview
 
-The **Top-K Frequent Words** problem is a fundamental algorithmic primitive underpinning modern search autocomplete, trending topic detection, NLP tokenization, and web analytics. Given a stream or document containing $N$ total tokens with $M$ distinct vocabulary terms ($M \le N$), the objective is to extract the $k$ most frequent words ($k \ll M$).
-
-This report implements, analyzes, and empirically validates the optimal **Min-Heap of size $k$** algorithm against alternative paradigms:
-1. **Min-Heap of Size $k$:** $\mathcal{O}(N + M \log k)$ time, $\mathcal{O}(k)$ auxiliary heap space.
-2. **Full Sorting:** $\mathcal{O}(N + M \log M)$ time, $\mathcal{O}(M)$ auxiliary space.
-3. **Max-Heap (`Counter.most_common` / `nlargest`):** $\mathcal{O}(N + M + k \log M)$ time.
-4. **Bucket Sort:** $\mathcal{O}(N + M)$ theoretical time with trade-offs in sparse bucket traversal.
-
-Our benchmarks on text scaling up to **$N = 100,000$ words** demonstrate that the Min-Heap approach achieves superior time and memory efficiency, running in **6.96 ms** compared to **12.14 ms** for full sort and **28.23 ms** for bucket sort.
+Extracting the top-$k$ most frequent terms from text is a core problem in search autocomplete, log analytics, and natural language processing. Given $N$ total words and $M$ unique vocabulary terms, maintaining a bounded **Min-Heap of size $k$** keeps heap memory at $O(k)$ and extraction time at $O(M \log k)$, avoiding the $O(M \log M)$ cost of sorting the entire vocabulary when $k \ll M$. This project implements four top-$k$ strategies with deterministic lexicographical tie-breaking, generates a 50,000-word Zipfian English corpus (`corpus.txt`), validates Zipf's Law, and produces SVG performance visualizations.
 
 ---
 
-## 1. Problem Formulation & Algorithmic Strategy
+## ✨ Key Features
 
-Given an input text $T$ of $N$ words, let $\Sigma = \{w_1, w_2, \dots, w_M\}$ denote the set of $M$ unique terms, with respective frequencies $f(w_i)$. The goal is to return a subset $S \subseteq \Sigma$ such that $|S| = k$ and $\forall u \in S, v \notin S \implies f(u) \ge f(v)$, sorted in descending order of frequency (with alphabetical tie-breaking).
-
-### Why a Min-Heap for Top-K (Instead of a Max-Heap)?
-A common misconception is that finding the *largest* $k$ items requires a *Max-Heap*. However:
-- A **Max-Heap** of all $M$ items requires $\mathcal{O}(M)$ space to store the entire vocabulary and $\mathcal{O}(k \log M)$ time to extract the top $k$.
-- A **Min-Heap of bounded size $k$** maintains *only the top $k$ candidates seen so far*. The root of the Min-Heap is always the **minimum frequency element among the current top $k$** (the "gatekeeper").
-  - If a newly inspected word has a higher frequency than the root, the root is evicted and the new word is inserted via `heapreplace` in $\mathcal{O}(\log k)$ time.
-  - If the new word has a lower frequency, it is discarded in $\mathcal{O}(1)$ time without modifying the heap.
-
-```
-       Min-Heap of Size k (Gatekeeper at Root)
-                  [ (freq: 120, "search") ]  <--- Root = Minimum of Top-k
-                         /            \
-       [ (180, "data") ]                [ (210, "algorithm") ]
-            /        \                       /
-   [ (350, "heap") ] [ (410, "system") ]  [ (620, "the") ]
-```
+- **Min-Heap of Size $k$ (`O(N + M log k)`):** Uses a custom `HeapItem` wrapper with `heapq.heappush` and `heapq.heapreplace` to retain only the top-$k$ candidates in $O(k)$ heap space.
+- **Deterministic Tie-Breaking:** Custom `__lt__` comparator evicts lexicographically larger words first when frequencies tie, ensuring alphabetically earlier words win.
+- **Multiple Algorithmic Baselines:**
+  - `top_k_full_sort`: Sorts all $M$ unique entries ($O(N + M \log M)$).
+  - `top_k_counter_most_common`: Wraps Python's `Counter.most_common(k)`.
+  - `top_k_bucket_sort`: Frequency-indexed bucket traversal ($O(N + M)$).
+- **Zipfian Corpus Generator:** Produces a 50,000-word multi-paragraph text file (`corpus.txt`, $M = 1,608$ unique tokens) following a power-law frequency distribution.
+- **Scaling Benchmarks & SVG Charts:** Evaluates scaling across $k \in [5, 1500]$ and $N \in [1000, 100000]$, exporting `benchmark_results.json` and four `.svg` charts.
 
 ---
 
-## 2. Implementation with Lexicographical Tie-Breaking
+## 🛠️ Technologies & Tools Used
 
-When two words share identical frequencies, tie-breaking dictates that the alphabetically earlier word is preferred. To achieve this within a min-heap without extra passes, we define a custom comparator `HeapItem`:
+| Technology / Tool | Purpose |
+| :--- | :--- |
+| **Python 3** | Core implementation, tokenization, benchmarking, and SVG generation |
+| **`collections.Counter`** | Linear-time ($O(N)$) word frequency counting and `most_common(k)` baseline |
+| **`heapq`** | Binary min-heap operations (`heappush`, `heapreplace`) |
+| **Standard Library** | `re` (regex tokenization), `math`, `random`, `time`, `json`, `os`, `typing` |
+| **SVG** | Vector plots for top-15 bar chart, $k$-scaling, $N$-scaling, and Zipf's Law |
 
-```python
-import heapq
-from collections import Counter
-from typing import List, Tuple
+---
 
-class HeapItem:
-    __slots__ = ("count", "word")
+## 📁 Project Structure
 
-    def __init__(self, count: int, word: str):
-        self.count = count
-        self.word = word
-
-    def __lt__(self, other: "HeapItem") -> bool:
-        # Primary comparison: frequency ascending
-        if self.count != other.count:
-            return self.count < other.count
-        # Secondary comparison (tie-breaker): word descending
-        # Lexicographically greater words are considered "smaller" in the min-heap
-        # so they are evicted first, preserving alphabetically earlier words in the top-k!
-        return self.word > other.word
-
-def top_k_min_heap(words: List[str], k: int) -> List[Tuple[str, int]]:
-    # Step 1: Count frequencies (O(N))
-    counts = Counter(words)
-    k = min(k, len(counts))
-
-    # Step 2: Maintain min-heap of size k (O(M log k))
-    heap = []
-    for word, count in counts.items():
-        item = HeapItem(count, word)
-        if len(heap) < k:
-            heapq.heappush(heap, item)
-        elif item > heap[0]:
-            heapq.heapreplace(heap, item)
-
-    # Step 3: Extract and sort top-k in descending order (O(k log k))
-    result = [(item.word, item.count) for item in heap]
-    result.sort(key=lambda x: (-x[1], x[0]))
-    return result
+```text
+project 3/
+├── top_k_words.py           # Min-Heap, Full Sort, Counter.most_common, and Bucket Sort
+├── generate_corpus.py       # Zipfian English text corpus generator
+├── benchmark.py             # k-scaling & N-scaling benchmarks + SVG plot generator
+├── corpus.txt               # Generated 50,000-word benchmark corpus (1,608 unique words)
+├── benchmark_results.json   # Recorded benchmark timings in milliseconds
+├── top_k_barchart.svg       # Horizontal bar chart of the Top-15 frequent words
+├── runtime_vs_k.svg         # Runtime scaling as k increases (N = 50,000, M = 1,608)
+├── runtime_vs_n.svg         # Runtime scaling as N increases up to 100,000 (k = 20)
+├── zipf_distribution.svg    # Log-log plot validating Zipf's Law on corpus.txt
+└── readme.md                # Project documentation
 ```
 
 ---
 
-## 3. Theoretical Complexity Comparison
+## 🧩 Core Modules & Components
 
-| Dimension | Min-Heap (Size $k$) | Full Sorting | Max-Heap (`nlargest`) | Bucket Sort |
-| :--- | :---: | :---: | :---: | :---: |
-| **Token Counting** | $\mathcal{O}(N)$ | $\mathcal{O}(N)$ | $\mathcal{O}(N)$ | $\mathcal{O}(N)$ |
-| **Top-$k$ Extraction** | $\mathbf{\mathcal{O}(M \log k)}$ | $\mathcal{O}(M \log M)$ | $\mathcal{O}(M + k \log M)$ | $\mathbf{\mathcal{O}(M + \max\_freq)}$ |
-| **Final Ordering** | $\mathcal{O}(k \log k)$ | Included | Included | $\mathcal{O}(k \log k)$ |
-| **Total Time** | $\mathbf{\mathcal{O}(N + M \log k)}$ | $\mathcal{O}(N + M \log M)$ | $\mathcal{O}(N + M + k \log M)$ | $\mathcal{O}(N + M)$ |
-| **Auxiliary Heap Space** | $\mathbf{\mathcal{O}(k)}$ | $\mathcal{O}(1)$ | $\mathcal{O}(M)$ | $\mathcal{O}(N)$ (buckets) |
-| **Streaming / Online** | **Optimal ($\mathcal{O}(k)$)** | Infeasible | Infeasible | Infeasible |
+Since this is a CLI/algorithmic project without a web UI or screens, its primary components are Python modules:
 
-### Asymptotic Scaling Analysis
-When $k \ll M$ (e.g., finding the top $20$ words out of $1,000,000$ unique vocabulary terms):
-- Full sorting requires $\approx 10^6 \times \log_2(10^6) \approx 20 \times 10^6$ operations.
-- Min-Heap requires $\approx 10^6 \times \log_2(20) \approx 4.3 \times 10^6$ operations ($\approx \mathbf{4.6\times}$ fewer operations).
-- In streaming architectures, the Min-Heap retains only $k$ elements in memory, while full sort requires buffering all incoming items.
+- **`top_k_words.py`**
+  - `HeapItem`: `__slots__`-optimized comparator class for `(count, word)` pairs.
+  - `tokenize_text(text)`: Extracts lowercase alphanumeric tokens via `re.findall(r"\b[a-zA-Z0-9_]+\b", text.lower())`.
+  - `top_k_min_heap(words, k)`: Bounded min-heap solver returning `[(word, count), ...]` sorted by `(-count, word)`.
+  - `top_k_full_sort`, `top_k_counter_most_common`, `top_k_bucket_sort`: Comparative implementations.
+- **`generate_corpus.py`**
+  - `generate_zipf_corpus(filename, total_words, seed)`: Samples 50,000 tokens from 1,614 vocabulary terms with weights $1 / (r^{1.02})$ and formats them into sentences and paragraphs.
+- **`benchmark.py`**
+  - `benchmark_k_scaling(tokens)`: Benchmarks $k = 5 \dots 1,500$ on `corpus.txt`.
+  - `benchmark_n_scaling(tokens)`: Benchmarks $N = 1,000 \dots 100,000$ at fixed $k = 20$.
+  - `generate_barchart_svg`, `generate_line_plot`, `generate_zipf_plot_svg`: Generates the four SVG charts.
 
 ---
 
-## 4. Empirical Case Study: 50,000-Word Corpus
+## ⚙️ How the Project Works
 
-We analyzed `corpus.txt`, a 50,000-word dataset generated under a natural Zipfian power-law distribution ($M = 1,608$ distinct vocabulary terms).
+1. **Tokenization & Counting:** `tokenize_text` normalizes and splits `corpus.txt` into 50,000 tokens, and `collections.Counter` builds the frequency map of 1,608 unique words in $O(N)$ time.
+2. **Bounded Min-Heap Selection:** `top_k_min_heap` pushes the first $k$ `HeapItem` entries into `heap`. For every remaining word, if `item > heap[0]`, `heapq.heapreplace` evicts the smallest frequency in $O(\log k)$ time. Finally, the $k$ items are sorted in $O(k \log k)$ time.
+3. **Empirical Highlights (`benchmark_results.json`):**
+   - **Scaling $k$ ($N = 50,000, M = 1,608$):** At $k = 10$, Min-Heap takes `3.392 ms` vs. `3.595 ms` for Full Sort. As $k$ approaches $M$ ($k = 1,500$), C-implemented `sorted()` (`3.783 ms`) outperforms Python-level `HeapItem` comparisons (`4.682 ms`).
+   - **Scaling $N$ ($k = 20$):** At $N = 100,000$, Min-Heap (`9.051 ms`) and Full Sort (`7.522 ms`) scale cleanly, while Bucket Sort (`20.098 ms`) slows down due to allocating and scanning $N + 1$ buckets.
+
+---
+
+## 💻 Installation & Setup
+
+### Prerequisites
+- **Python 3.10+** (verified on Python 3.14.0; uses only the Python standard library—no external packages required).
+
+### Setup
+1. Navigate to the `project 3` directory:
+   ```bash
+   cd "project 3"
+   ```
+
+---
+
+## 🚀 How to Run the Project
+
+1. **Run the unit sanity check on the built-in sample text:**
+   ```bash
+   python top_k_words.py
+   ```
+   This prints the Top-5 words and asserts that `top_k_min_heap`, `top_k_full_sort`, and `top_k_bucket_sort` produce identical results.
+
+2. **Run the full benchmark suite and regenerate all SVG charts:**
+   ```bash
+   python benchmark.py
+   ```
+   *(Can be executed from either `project 3/` or the repository root.)*
+
+3. *(Optional)* **Regenerate `corpus.txt`:**
+   ```bash
+   python generate_corpus.py
+   ```
+   *(Run from inside `project 3/` so `corpus.txt` is written in the project directory.)*
+
+---
+
+## 📊 Screenshots & Visual Outputs
 
 ### Top-15 Most Frequent Words
-
-| Rank | Word | Frequency | Percentage of Corpus | Cumulative Share |
-| :---: | :--- | :---: | :---: | :---: |
-| 1 | **the** | 2,872 | 5.74% | 5.74% |
-| 2 | **be** | 1,418 | 2.84% | 8.58% |
-| 3 | **to** | 1,006 | 2.01% | 10.59% |
-| 4 | **of** | 761 | 1.52% | 12.11% |
-| 5 | **and** | 638 | 1.28% | 13.39% |
-| 6 | **a** | 506 | 1.01% | 14.40% |
-| 7 | **in** | 448 | 0.90% | 15.30% |
-| 8 | **that** | 390 | 0.78% | 16.08% |
-| 9 | **have** | 344 | 0.69% | 16.77% |
-| 10 | **i** | 303 | 0.61% | 17.38% |
-| 11 | **it** | 277 | 0.55% | 17.93% |
-| 12 | **for** | 258 | 0.52% | 18.45% |
-| 13 | **not** | 240 | 0.48% | 18.93% |
-| 14 | **on** | 213 | 0.43% | 19.36% |
-| 15 | **with** | 213 | 0.43% | 19.79% |
-
-### Top-15 Frequency Distribution Chart
-
 ![Top-15 Most Frequent Words](top_k_barchart.svg)
 
----
+### Runtime vs. $k$ ($N = 50,000, M = 1,608$)
+![Runtime vs k](runtime_vs_k.svg)
 
-## 5. Zipf's Law Validation
+### Runtime vs. Corpus Size $N$ ($k = 20$)
+![Runtime vs N](runtime_vs_n.svg)
 
-Human languages follow **Zipf's Law**: the frequency of any word is inversely proportional to its frequency rank ($f(r) \propto 1 / r^s$ where $s \approx 1$). On a $\log_{10}$ scale:
-$$\log_{10}(\text{Frequency}) = \log_{10}(C) - s \cdot \log_{10}(\text{Rank})$$
-
-The chart below verifies our corpus empirical distribution against the theoretical Zipf line (slope $\approx -1.0$):
-
+### Zipf's Law Validation
 ![Zipf's Law Distribution](zipf_distribution.svg)
 
 ---
 
-## 6. Empirical Benchmarks & Performance Analysis
+## 🔮 Future Improvements
 
-### Benchmark 1: Scaling $k$ on Fixed Corpus ($N = 50,000, M = 1,608$)
-
-| $k$ | Min-Heap $\mathcal{O}(M \log k)$ | Full Sort $\mathcal{O}(M \log M)$ | `Counter.most_common` |
-| :---: | :---: | :---: | :---: |
-| **5** | **3.350 ms** | 3.578 ms | 3.241 ms |
-| **10** | **3.336 ms** | 4.070 ms | 3.211 ms |
-| **25** | **3.722 ms** | 4.203 ms | 3.252 ms |
-| **50** | **3.751 ms** | 3.631 ms | 3.358 ms |
-| **100** | **3.674 ms** | 3.644 ms | 3.124 ms |
-| **250** | 4.032 ms | 4.639 ms | 3.581 ms |
-| **500** | 4.192 ms | 3.712 ms | 3.386 ms |
-| **1,000** | 4.434 ms | 3.736 ms | 3.403 ms |
-| **1,500** | 5.853 ms | 3.685 ms | 3.596 ms |
-
-![Runtime vs. k](runtime_vs_k.svg)
-
-#### Key Insight on $k$:
-When $k$ is small ($k \le 100$), Min-Heap achieves low execution time and minimal heap overhead. As $k \to M$, the heap operations approach $\mathcal{O}(M \log M)$ with higher Python interpreter method call overhead than Python's internal C-implemented Timsort (`sorted()`). In production, selecting Min-Heap is ideal when $k \ll M$.
+- Support true streaming input (`Iterator[str]`) using an incremental count sketch or periodic heap pruning when $M$ is too large to fit in memory.
+- Add stop-word filtering and CLI arguments (`--file`, `--k`, `--ignore-stopwords`) to `top_k_words.py`.
+- Replace `HeapItem` Python class overhead with tuple comparisons `((count, ReverseStr(word)))` or C-accelerated structures to improve throughput when $k$ is large.
+- Add `pytest` / `unittest` coverage for $k = 0$, $k > M$, empty input, and tie-breaking edge cases.
 
 ---
 
-### Benchmark 2: Scaling Corpus Size $N$ ($k = 20$)
+## 👤 Author / Contributors
 
-| Corpus Tokens ($N$) | Min-Heap ($k=20$) | Full Sort | Bucket Sort | Speedup (Min-Heap vs. Bucket) |
-| :---: | :---: | :---: | :---: | :---: |
-| **1,000** | 0.203 ms | 0.190 ms | 0.130 ms | $0.6\times$ |
-| **2,500** | 0.332 ms | 0.349 ms | 0.408 ms | $1.2\times$ |
-| **5,000** | 0.552 ms | 0.581 ms | 0.809 ms | $1.5\times$ |
-| **10,000** | 0.912 ms | 0.972 ms | 1.726 ms | $1.9\times$ |
-| **25,000** | 1.907 ms | 2.048 ms | 4.153 ms | $2.2\times$ |
-| **50,000** | 3.651 ms | 3.547 ms | 8.428 ms | $2.3\times$ |
-| **100,000** | **6.963 ms** | **12.142 ms** | **28.230 ms** | **$4.1\times$** |
-
-![Runtime vs. N](runtime_vs_n.svg)
-
-#### Key Insight on $N$:
-As $N$ scales up to $100,000$ tokens, Min-Heap maintains strict linear scalability ($\approx 7$ ms), whereas Bucket Sort degrades to $28.23$ ms due to managing $100,001$ list allocations and iterating over empty buckets.
-
----
-
-## 7. Project Structure & Reproduction Guide
-
-### Directory Contents
-```
-project 3/
-│── corpus.txt               # 50,000-word benchmark text corpus
-│── generate_corpus.py       # Realistic Zipfian corpus generator
-│── top_k_words.py           # Core Min-Heap, Full Sort, and Bucket Sort implementations
-│── benchmark.py             # Performance benchmark suite and SVG chart generator
-│── top_k_barchart.svg       # Horizontal bar chart of Top-15 words
-│── runtime_vs_k.svg         # Runtime scaling as k increases
-│── runtime_vs_n.svg         # Runtime scaling as N reaches 100,000 tokens
-│── zipf_distribution.svg    # Log-log Zipfian frequency distribution plot
-│── benchmark_results.json   # Recorded empirical runtime data
-└── readme.md                # Comprehensive project report
-```
-
-### Reproduction Commands
-
-```powershell
-# 1. Verify algorithms and view Top-5 words on test sample
-python top_k_words.py
-
-# 2. Run scaling benchmarks and regenerate all vector SVG charts
-python benchmark.py
-```
+- **Khaled** — Implementation, corpus generation, benchmarking, and analysis.
